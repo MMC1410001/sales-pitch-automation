@@ -1,0 +1,13 @@
+{
+  "batch_id": "qa-test-001",
+  "source": "aethereus",
+  "submitted_at": "2026-05-20T12:00:00Z",
+  "records": [
+    {
+      "dealer_code": "QA001",
+      "touch_type": "visit",
+      "touch_date": "2026-05-19",
+      "notes": "QA connectivity test"
+    }
+  ]
+}

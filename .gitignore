@@ -1,0 +1,19 @@
+.env
+venv/
+__pycache__/
+
+# GCP service account keys - use GOOGLE_APPLICATION_CREDENTIALS_JSON_B64 in .env instead.
+# Scoped to the repo root, which is where key files land. A bare `*-*.json` also swallowed
+# postman/*.postman_collection.json and qa/*.json, which need to be tracked.
+/*-*.json
+google-credentials.json
+*service-account*.json
+*-credentials.json
+!package.json
+!package-lock.json
+
+# Partner data drops - real exports carry dealer and employee PII, keep them out of git.
+# qa/pjp-sample.csv is the synthetic stand-in and is committed.
+Visit Data-*.csv
+*.csv
+!qa/pjp-sample.csv

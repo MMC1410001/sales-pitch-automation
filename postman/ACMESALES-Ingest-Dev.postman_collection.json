@@ -1,0 +1,355 @@
+{
+  "info": {
+    "_postman_id": "b7c1a0e2-2222-4a10-9f01-000000000002",
+    "name": "ACMESALES Ingest API — Dev",
+    "description": "# ACMESALES Ingest API — Dev\n\n`base_url` is already set to `https://api.example.com`. **Import and run 1 -> 5 in order.**\n\nShared dev deploy. If requests 4 or 5 return **404**, dev is running a build older than 1.2.0 — request 2 tells you which routes are actually deployed.\n\n## Requests\n\n| # | Request | Purpose |\n|---|---------|---------|\n| 1 | `GET /healthz` | Is the service up |\n| 2 | `GET /openapi.json` | Which routes this build actually has |\n| 3 | `POST /v1/auth/token` | Get a JWT; saved automatically for 4 and 5 |\n| 4 | `POST /v1/acmesales-touch` | ACMESALES touch / eval data |\n| 5 | `POST /v1/pjp-productive-calls` | PJP productive calls, daily drop |\n\nRequests 4 and 5 are the same contract — headers, body formats, success body, error codes. Only the destination GCS folder differs. Both ship with an inline sample body so the whole collection runs with one click; each request's description explains how to switch to a real file upload.\n\n> Requests 4 and 5 write real objects to GCS. Requests 1-3 do not.\n\n## Credentials\n\n**`client_secret` ships empty on purpose** — the value is not stored in this repo. Set it on the collection (**Variables** tab) before running; request 3 stops with a reminder if it is blank. Get the value for this environment from the platform team. `client_id` defaults to `aethereus`.",
+    "schema": "https://api.example.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://api.example.com",
+      "type": "string"
+    },
+    {
+      "key": "client_id",
+      "value": "aethereus",
+      "type": "string"
+    },
+    {
+      "key": "client_secret",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "acmesales_idempotency_key",
+      "value": "postman-acmesales-001",
+      "type": "string"
+    },
+    {
+      "key": "pjp_idempotency_key",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "expected_acmesales_prefix",
+      "value": "chanakya-eval-dev",
+      "type": "string"
+    },
+    {
+      "key": "expected_pjp_prefix",
+      "value": "chanakya-pjp-dev",
+      "type": "string"
+    },
+    {
+      "key": "last_acmesales_object",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "last_pjp_object",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. GET /healthz",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Body is {status: ok}', function () {",
+              "    pm.expect(pm.response.json().status).to.eql('ok');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/healthz",
+        "description": "No auth. Liveness only — does not check GCS or credentials."
+      },
+      "response": []
+    },
+    {
+      "name": "2. GET /openapi.json (build check)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+              "var paths = Object.keys(pm.response.json().paths || {});",
+              "console.log('Deployed routes: ' + paths.join(', '));",
+              "pm.test('Auth route deployed', function () {",
+              "    pm.expect(paths).to.include('/v1/auth/token');",
+              "});",
+              "pm.test('ACMESALES touch route deployed', function () {",
+              "    pm.expect(paths).to.include('/v1/acmesales-touch');",
+              "});",
+              "pm.test('PJP route deployed (needs build >= 1.2.0)', function () {",
+              "    pm.expect(paths).to.include('/v1/pjp-productive-calls');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/openapi.json",
+        "description": "Confirms which routes this environment actually has. If `/v1/pjp-productive-calls` is missing, the environment is on a build older than 1.2.0 and requests 5 will 404 — that is a deploy gap, not a test failure."
+      },
+      "response": []
+    },
+    {
+      "name": "3. POST /v1/auth/token",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('client_secret')) {",
+              "    throw new Error('Set the client_secret collection variable first. It ships empty so the secret is not stored in git - get the value for this environment from the platform team.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+              "if (pm.response.code === 200) {",
+              "    var b = pm.response.json();",
+              "    pm.collectionVariables.set('access_token', b.access_token);",
+              "    pm.test('token_type is Bearer', function () {",
+              "        pm.expect(b.token_type).to.eql('Bearer');",
+              "    });",
+              "    pm.test('expires_in > 0', function () {",
+              "        pm.expect(b.expires_in).to.be.above(0);",
+              "    });",
+              "    console.log('Token saved. Expires in ' + b.expires_in + 's.');",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "grant_type",
+              "value": "client_credentials",
+              "type": "text"
+            },
+            {
+              "key": "client_id",
+              "value": "{{client_id}}",
+              "type": "text"
+            },
+            {
+              "key": "client_secret",
+              "value": "{{client_secret}}",
+              "type": "text"
+            }
+          ]
+        },
+        "url": "{{base_url}}/v1/auth/token",
+        "description": "Saves `access_token` into a collection variable. **One token authorizes both ingest endpoints** — requests 4 and 5 reuse it. Default lifetime is 2 hours; re-run this request when ingest starts returning 401."
+      },
+      "response": []
+    },
+    {
+      "name": "4. POST /v1/acmesales-touch",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('access_token')) {",
+              "    throw new Error('Run request 3 (POST /v1/auth/token) first.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+              "if (pm.response.code !== 200) { return; }",
+              "var b = pm.response.json();",
+              "pm.test('Response has ingest_id, gcs_uri, bucket, object', function () {",
+              "    pm.expect(b).to.have.property('ingest_id');",
+              "    pm.expect(b).to.have.property('gcs_uri');",
+              "    pm.expect(b).to.have.property('bucket');",
+              "    pm.expect(b).to.have.property('object');",
+              "});",
+              "pm.test('Location header matches gcs_uri', function () {",
+              "    pm.expect(pm.response.headers.get('Location')).to.eql(b.gcs_uri);",
+              "});",
+              "console.log('ACMESALES touch object: ' + b.object);",
+              "var expected = pm.collectionVariables.get('expected_acmesales_prefix');",
+              "if (expected) {",
+              "    pm.test('Object is in the ACMESALES touch folder (' + expected + ')', function () {",
+              "        pm.expect(b.object.indexOf(expected + '/')).to.eql(0);",
+              "    });",
+              "} else {",
+              "    console.log('expected_acmesales_prefix is blank - folder assertion skipped. Set it to assert the GCS folder.');",
+              "}",
+              "pm.collectionVariables.set('last_acmesales_object', b.object);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{acmesales_idempotency_key}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"batch_id\": \"postman-sample-001\",\n  \"source\": \"aethereus\",\n  \"submitted_at\": \"2026-05-20T12:00:00Z\",\n  \"records\": [\n    {\n      \"dealer_code\": \"DEMO001\",\n      \"touch_type\": \"visit\",\n      \"touch_date\": \"2026-05-19\",\n      \"notes\": \"Sample record for API connectivity test\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{base_url}}/v1/acmesales-touch",
+        "description": "ACMESALES touch / eval data. Runs as-is with the sample JSON body below — no file picking needed.\n\n**To upload a real file instead:** Body -> **form-data** -> key `file` -> type **File** -> pick your file, and remove the `Content-Type` header (Postman sets the multipart boundary itself).\n\n`Idempotency-Key` is optional. With it, retries overwrite the same GCS object and the key is returned as `ingest_id`; without it, every call gets a fresh UUID and a new object.\n\n**Success (200):** `ingest_id`, `gcs_uri`, `bucket`, `object` + a `Location` response header equal to `gcs_uri`."
+      },
+      "response": []
+    },
+    {
+      "name": "5. POST /v1/pjp-productive-calls",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('access_token')) {",
+              "    throw new Error('Run request 3 (POST /v1/auth/token) first.');",
+              "}",
+              "",
+              "// Daily drop: stamp the key with today's UTC date so a re-run on the same",
+              "// day overwrites that day's object instead of adding a second one.",
+              "// Replace the header with a literal value if you need to pin a specific key.",
+              "var today = new Date().toISOString().slice(0, 10);",
+              "pm.collectionVariables.set('pjp_idempotency_key', 'pjp-' + today);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+              "if (pm.response.code !== 200) { return; }",
+              "var b = pm.response.json();",
+              "pm.test('Response has ingest_id, gcs_uri, bucket, object', function () {",
+              "    pm.expect(b).to.have.property('ingest_id');",
+              "    pm.expect(b).to.have.property('gcs_uri');",
+              "    pm.expect(b).to.have.property('bucket');",
+              "    pm.expect(b).to.have.property('object');",
+              "});",
+              "pm.test('Location header matches gcs_uri', function () {",
+              "    pm.expect(pm.response.headers.get('Location')).to.eql(b.gcs_uri);",
+              "});",
+              "console.log('PJP object: ' + b.object);",
+              "var expected = pm.collectionVariables.get('expected_pjp_prefix');",
+              "if (expected) {",
+              "    pm.test('Object is in the PJP folder (' + expected + ')', function () {",
+              "        pm.expect(b.object.indexOf(expected + '/')).to.eql(0);",
+              "    });",
+              "} else {",
+              "    console.log('expected_pjp_prefix is blank - folder assertion skipped. Set it to assert the GCS folder.');",
+              "}",
+              "pm.collectionVariables.set('last_pjp_object', b.object);",
+              "var tsmObj = pm.collectionVariables.get('last_acmesales_object');",
+              "if (tsmObj) {",
+              "    pm.test('PJP object is a different path from the ACMESALES object (feeds isolated)', function () {",
+              "        pm.expect(b.object).to.not.eql(tsmObj);",
+              "    });",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "text/csv"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{pjp_idempotency_key}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "\"_\",\"Id\",\"Account_Name__c\",\"Dealer_Code__c\",\"ActualVisitEndTime\",\"Responsible_Name__c\",\"ResponsibleEmail__c\",\"Responsible_Role__c\"\r\n\"[Visit]\",\"0Z5S300000QAA01KAD\",\"M/S SAMPLE HARDWARE & SONS\",\"+91 90000 00000\",\"24/08/2026, 11:38 am\",\"QA Sample User One\",\"qa.user.one@example.com\",\"Territory Sales Executive ( Trade )\"\r\n\"[Visit]\",\"0Z5S300000QAA02KAD\",\"SAMPLE ENTERPRISE\",\"+91 90000 00000\",\"24/08/2026, 12:20 pm\",\"QA Sample User One\",\"qa.user.one@example.com\",\"Territory Sales Executive ( Trade )\"\r\n\"[Visit]\",\"0Z5S300000QAA03KAD\",\"M/S TEST TRADERS, BRANCH 2\",\"+91 90000 00000\",\"24/08/2026, 03:05 pm\",\"QA Sample User Two\",\"qa.user.two@example.com\",\"Territory Sales Executive ( Projects )\"\r\n",
+          "options": {
+            "raw": {
+              "language": "text"
+            }
+          }
+        },
+        "url": "{{base_url}}/v1/pjp-productive-calls",
+        "description": "PJP productive calls — the daily drop. Same auth, body handling, responses and error codes as request 4; only the GCS folder differs.\n\nRuns as-is with the sample CSV body below. **To upload the real daily file:** Body -> **form-data** -> key `file` -> type **File** -> pick your CSV/JSON/NDJSON, and remove the `Content-Type` header.\n\n### Daily semantics\n\nThe pre-request script sets `Idempotency-Key` to `pjp-<today's UTC date>`, so re-running the same day's upload overwrites that day's object rather than creating a duplicate:\n\n`gs://<bucket>/<pjp-folder>/2026/08/24/pjp-2026-08-24`\n\nThe date folders come from the **server's UTC date at upload time** — an upload after 18:30 IST lands in the next day's folder. That is expected, not a bug.\n\nDelete the `Idempotency-Key` header if every upload should be kept as its own object (random UUID name).\n\n### Expected file\n\nThe daily Salesforce **Visit Data** export, e.g. `Visit Data-24_8_2026.csv` — UTF-8 CSV, CRLF, every field quoted, ~5.5k rows (~1 MB) per day, columns:\n\n`_`, `Id`, `Account_Name__c`, `Dealer_Code__c`, `ActualVisitEndTime`, `Responsible_Name__c`, `ResponsibleEmail__c`, `Responsible_Role__c`\n\nThe sample body below matches that shape with synthetic rows. **This API does not validate payload schema** — any non-empty body is accepted and stored as sent; the shape above is an expectation, not a filter."
+      },
+      "response": []
+    }
+  ]
+}
